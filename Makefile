@@ -1,0 +1,90 @@
+include scripts/config.mk
+
+# Recursive discovery across nested folders under kernel/ (e.g., kernel/arch/x86_64/...)
+C_SRCS        := $(shell find kernel -type f -name '*.c' 2>/dev/null | sort)
+ASM_SRCS      := $(shell find kernel -type f \( -name '*.asm' -o -name '*.s' \) 2>/dev/null | sort)
+
+OBJ_DIR       := $(BUILD_DIR)/obj
+C_OBJS        := $(patsubst kernel/%.c,$(OBJ_DIR)/%.o,$(C_SRCS))
+ASM_OBJS      := $(patsubst kernel/%.asm,$(OBJ_DIR)/%.asm.o,$(filter %.asm,$(ASM_SRCS)))
+S_OBJS        := $(patsubst kernel/%.s,$(OBJ_DIR)/%.s.o,$(filter %.s,$(ASM_SRCS)))
+ALL_OBJS      := $(C_OBJS) $(ASM_OBJS) $(S_OBJS)
+
+KERNEL_ELF    := $(BUILD_DIR)/kernel.elf
+LIMINE_CONF   := $(if $(wildcard boot/limine/limine.conf),boot/limine/limine.conf,limine.conf)
+
+# Locate Limine bootloader files (from Nix store, /usr/share/limine, or boot/limine)
+LIMINE_BIN    := $(shell command -v limine 2>/dev/null)
+LIMINE_SHARE  := $(shell \
+	if [ -n "$(LIMINE_BIN)" ] && [ -d "$$(dirname $$(dirname $(LIMINE_BIN)))/share/limine" ]; then \
+		echo "$$(dirname $$(dirname $(LIMINE_BIN)))/share/limine"; \
+	elif [ -d /usr/share/limine ]; then \
+		echo /usr/share/limine; \
+	elif [ -d boot/limine ]; then \
+		echo boot/limine; \
+	fi)
+
+TOOLCHAIN_BIN := $(abspath toolchain/package)/bin
+export PATH   := $(TOOLCHAIN_BIN):$(PATH)
+
+OVMF_FD       ?= /usr/share/OVMF/OVMF_CODE.fd
+
+.PHONY: all toolchain iso run debug clean distclean
+.PHONY: $(MAKECMDGOALS)
+
+all: iso
+
+toolchain toolchain_binutils toolchain_gcc clean-toolchain clean-toolchain-all:
+	$(MAKE) -f scripts/toolchain.mk $@
+
+$(OBJ_DIR)/%.o: kernel/%.c scripts/config.mk
+	@mkdir -p $(dir $@)
+	$(TARGET_CC) $(TARGET_CFLAGS) -Ikernel -Ikernel/include -Ilib -c $< -o $@
+
+$(OBJ_DIR)/%.asm.o: kernel/%.asm scripts/config.mk
+	@mkdir -p $(dir $@)
+	$(TARGET_ASM) $(TARGET_ASMFLAGS) $< -o $@
+
+$(OBJ_DIR)/%.s.o: kernel/%.s scripts/config.mk
+	@mkdir -p $(dir $@)
+	$(TARGET)-as $< -o $@
+
+$(KERNEL_ELF): $(ALL_OBJS) $(LINKER_SCRIPT)
+	@mkdir -p $(dir $@)
+	$(TARGET_LD) $(TARGET_LINKFLAGS) -T $(LINKER_SCRIPT) $(ALL_OBJS) -o $@
+
+iso: $(KERNEL_ELF)
+	@test -n "$(LIMINE_SHARE)" || { echo "Error: Limine share files not found"; exit 1; }
+	@test -n "$(LIMINE_CONF)" || { echo "Error: limine.conf not found in boot/limine/ or root"; exit 1; }
+	rm -rf $(ISO_DIR)
+	mkdir -p $(ISO_DIR)/boot/limine $(ISO_DIR)/EFI/BOOT
+	cp $(KERNEL_ELF) $(ISO_DIR)/boot/kernel.elf
+	cp $(LIMINE_CONF) $(ISO_DIR)/boot/limine/limine.conf
+	cp $(LIMINE_SHARE)/limine-bios.sys \
+	   $(LIMINE_SHARE)/limine-bios-cd.bin \
+	   $(LIMINE_SHARE)/limine-uefi-cd.bin \
+	   $(ISO_DIR)/boot/limine/
+	cp $(LIMINE_SHARE)/BOOTX64.EFI $(ISO_DIR)/EFI/BOOT/
+	xorriso -as mkisofs \
+		-b boot/limine/limine-bios-cd.bin \
+		-no-emul-boot -boot-load-size 4 -boot-info-table \
+		--efi-boot boot/limine/limine-uefi-cd.bin \
+		-efi-boot-part --efi-boot-image --protective-msdos-label \
+		$(ISO_DIR) -o $(BUILD_DIR)/$(IMAGE_NAME)
+	limine bios-install $(BUILD_DIR)/$(IMAGE_NAME)
+
+run: iso
+	@if [ -f "$(OVMF_FD)" ]; then \
+		qemu-system-x86_64 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_FD)" -cdrom $(BUILD_DIR)/$(IMAGE_NAME); \
+	else \
+		qemu-system-x86_64 -cdrom $(BUILD_DIR)/$(IMAGE_NAME); \
+	fi
+
+debug: iso
+	qemu-system-x86_64 -cdrom $(BUILD_DIR)/$(IMAGE_NAME) -s -S
+
+clean:
+	rm -rf $(BUILD_DIR)
+
+distclean: clean
+	rm -rf toolchain/package

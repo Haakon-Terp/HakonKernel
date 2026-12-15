@@ -1,0 +1,14 @@
+build/
+*.iso
+*.img
+*.o
+*.d
+*.elf
+
+toolchain/
+*.tar.*
+*.log
+
+.DS_Store
+*~
+*.swp

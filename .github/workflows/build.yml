@@ -1,0 +1,34 @@
+name: Build Hakon OS
+
+on:
+  push:
+    branches: [ "**" ]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v27
+
+      - name: Restore toolchain cache
+        id: cache-toolchain
+        uses: actions/cache@v4
+        with:
+          path: toolchain/package
+          key: hakon-toolchain-x86_64-elf-v1
+
+      - name: Build cross-toolchain if not cached
+        if: steps.cache-toolchain.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          nix-shell shell.nix --run "make toolchain"
+
+      - name: Build kernel and Limine ISO
+        shell: bash
+        run: |
+          nix-shell shell.nix --run "make iso"
