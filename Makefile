@@ -55,23 +55,25 @@ $(KERNEL_ELF): $(ALL_OBJS) $(LINKER_SCRIPT)
 
 iso: $(KERNEL_ELF)
 	@test -n "$(LIMINE_SHARE)" || { echo "Error: Limine share files not found"; exit 1; }
-	@test -n "$(LIMINE_CONF)" || { echo "Error: limine.conf not found in boot/limine/ or root"; exit 1; }
+	@test -n "$(LIMINE_CONF)" || { echo "Error: limine.conf not found"; exit 1; }
+
 	rm -rf $(ISO_DIR)
-	mkdir -p $(ISO_DIR)/boot/limine $(ISO_DIR)/EFI/BOOT
+	mkdir -p $(ISO_DIR)/boot/limine
+
 	cp $(KERNEL_ELF) $(ISO_DIR)/boot/kernel.elf
 	cp $(LIMINE_CONF) $(ISO_DIR)/boot/limine/limine.conf
+
 	cp $(LIMINE_SHARE)/limine-bios.sys \
 	   $(LIMINE_SHARE)/limine-bios-cd.bin \
-	   $(LIMINE_SHARE)/limine-uefi-cd.bin \
 	   $(ISO_DIR)/boot/limine/
-	cp $(LIMINE_SHARE)/BOOTX64.EFI $(ISO_DIR)/EFI/BOOT/
+
 	xorriso -as mkisofs \
-		-b boot/limine/limine-bios-cd.bin \
-		-no-emul-boot -boot-load-size 4 -boot-info-table \
-		--efi-boot boot/limine/limine-uefi-cd.bin \
-		-efi-boot-part --efi-boot-image --protective-msdos-label \
-		$(ISO_DIR) -o $(BUILD_DIR)/$(IMAGE_NAME)
-	limine bios-install $(BUILD_DIR)/$(IMAGE_NAME)
+	    -R -r -J \
+	    -b boot/limine/limine-bios-cd.bin \
+	    -no-emul-boot -boot-load-size 4 -boot-info-table \
+	    $(ISO_DIR) -o $(BUILD_DIR)/$(IMAGE_NAME)
+
+	limine bios-install --force build/hakon.iso
 
 run: iso
 	@if [ -f "$(OVMF_FD)" ]; then \

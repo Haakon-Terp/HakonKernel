@@ -13,11 +13,12 @@ TARGET          := x86_64-elf
 TARGET_ASM      := nasm
 TARGET_ASMFLAGS := -f elf64 -g
 TARGET_CFLAGS   := -std=c99 -g -ffreestanding -fno-stack-protector -fno-stack-check \
-                   -mno-red-zone -mcmodel=kernel -Wall -Wextra
+                   -mno-red-zone -mcmodel=kernel -Wall -Wextra \
+				   -Iboot/limine
 TARGET_CC       := $(TARGET)-gcc
 TARGET_CXX      := $(TARGET)-g++
 TARGET_LD       := $(TARGET)-ld
-TARGET_LINKFLAGS:= -nostdlib -static -z max-page-size=0x1000
+TARGET_LINKFLAGS:= -m elf_x86_64 -nostdlib -static -z max-page-size=0x1000
 TARGET_LIBS     :=
 
 # Project paths

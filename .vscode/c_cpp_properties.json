@@ -1,0 +1,20 @@
+{
+    "configurations": [
+        {
+            "name": "HakonKernel",
+            "includePath": [
+                "${workspaceFolder}/**",
+                "${workspaceFolder}/boot/limine"
+            ],
+            "compilerPath": "/home/haakon/cross-compiler/bin/x86_64-elf-gcc",
+            "cStandard": "c99",
+            "intelliSenseMode": "linux-gcc-x64",
+            "compilerArgs": [
+                "-ffreestanding",
+                "-mno-red-zone",
+                "-mcmodel=kernel"
+            ]
+        }
+    ],
+    "version": 4
+}
