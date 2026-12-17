@@ -7,7 +7,7 @@
 
 
 void hal_initialize() {
-    x86_64_gdt_initialize(); log_info("(HAL)    GDT Initialized\n");
-    x86_64_idt_initialize(); log_info("(HAL)    IDT Initialized\n");
-    x86_64_isr_initialize(); log_info("(HAL)    ISR Initialized\n");
+    x86_64_gdt_initialize(); log_info("    GDT Initialized\n");
+    x86_64_idt_initialize(); log_info("    IDT Initialized\n");
+    x86_64_isr_initialize(); log_info("    ISR Initialized\n");
 }
