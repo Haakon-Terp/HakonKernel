@@ -1,11 +1,15 @@
 include scripts/config.mk
 
+GEN_DIR       := $(BUILD_DIR)/gen
+ISRS_GEN_C    := $(GEN_DIR)/isrs_gen.c
+ISRS_GEN_INC  := $(GEN_DIR)/isrs_gen.inc
+
 # Recursive discovery across nested folders under kernel/ (e.g., kernel/arch/x86_64/...)
 C_SRCS        := $(shell find kernel -type f -name '*.c' 2>/dev/null | sort)
 ASM_SRCS      := $(shell find kernel -type f \( -name '*.asm' -o -name '*.s' \) 2>/dev/null | sort)
 
 OBJ_DIR       := $(BUILD_DIR)/obj
-C_OBJS        := $(patsubst kernel/%.c,$(OBJ_DIR)/%.o,$(C_SRCS))
+C_OBJS        := $(patsubst kernel/%.c,$(OBJ_DIR)/%.o,$(C_SRCS)) $(OBJ_DIR)/gen/isrs_gen.o
 ASM_OBJS      := $(patsubst kernel/%.asm,$(OBJ_DIR)/%.asm.o,$(filter %.asm,$(ASM_SRCS)))
 S_OBJS        := $(patsubst kernel/%.s,$(OBJ_DIR)/%.s.o,$(filter %.s,$(ASM_SRCS)))
 ALL_OBJS      := $(C_OBJS) $(ASM_OBJS) $(S_OBJS)
@@ -37,13 +41,21 @@ all: iso
 toolchain toolchain_binutils toolchain_gcc clean-toolchain clean-toolchain-all:
 	$(MAKE) -f scripts/toolchain.mk $@
 
+$(ISRS_GEN_C) $(ISRS_GEN_INC): scripts/generate_isrs.sh
+	@mkdir -p $(GEN_DIR)
+	bash $< $(ISRS_GEN_C) $(ISRS_GEN_INC)
+
+$(OBJ_DIR)/gen/isrs_gen.o: $(ISRS_GEN_C) scripts/config.mk
+	@mkdir -p $(dir $@)
+	$(TARGET_CC) $(TARGET_CFLAGS) -Ikernel -Ikernel/arch/x86_64 -Ikernel/include -Ilib -c $< -o $@
+
 $(OBJ_DIR)/%.o: kernel/%.c scripts/config.mk
 	@mkdir -p $(dir $@)
-	$(TARGET_CC) $(TARGET_CFLAGS) -Ikernel -Ikernel/include -Ilib -c $< -o $@
+	$(TARGET_CC) $(TARGET_CFLAGS) -Ikernel -Ikernel/arch/x86_64 -Ikernel/include -Ilib -c $< -o $@
 
-$(OBJ_DIR)/%.asm.o: kernel/%.asm scripts/config.mk
+$(OBJ_DIR)/%.asm.o: kernel/%.asm $(ISRS_GEN_INC) scripts/config.mk
 	@mkdir -p $(dir $@)
-	$(TARGET_ASM) $(TARGET_ASMFLAGS) $< -o $@
+	$(TARGET_ASM) $(TARGET_ASMFLAGS) -I$(GEN_DIR) -Ikernel/arch/x86_64 $< -o $@
 
 $(OBJ_DIR)/%.s.o: kernel/%.s scripts/config.mk
 	@mkdir -p $(dir $@)
@@ -73,13 +85,11 @@ iso: $(KERNEL_ELF)
 	    -no-emul-boot -boot-load-size 4 -boot-info-table \
 	    $(ISO_DIR) -o $(BUILD_DIR)/$(IMAGE_NAME)
 
-	limine bios-install --force build/hakon.iso
-
 run: iso
 	@if [ -f "$(OVMF_FD)" ]; then \
-		qemu-system-x86_64 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_FD)" -cdrom $(BUILD_DIR)/$(IMAGE_NAME); \
+		qemu-system-x86_64 -drive if=pflash,format=raw,readonly=on,file="$(OVMF_FD)" -cdrom $(BUILD_DIR)/$(IMAGE_NAME) -monitor stdio; \
 	else \
-		qemu-system-x86_64 -cdrom $(BUILD_DIR)/$(IMAGE_NAME); \
+		qemu-system-x86_64 -cdrom $(BUILD_DIR)/$(IMAGE_NAME) -monitor stdio; \
 	fi
 
 debug: iso
