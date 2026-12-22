@@ -1,6 +1,7 @@
 #include "mm/heap.h"
 #include "mm/pmm.h"
 #include "mm/vmm.h"
+#include "task/sched.h"
 
 #define HEAP_ALIGN 16ULL
 #define HEAP_MAGIC 0x48414B4EULL
@@ -162,7 +163,7 @@ void heap_init(u64 pml4_phys, u64 virt_start, u64 initial_bytes, u64 max_bytes) 
     heap_grow(init_sz);
 }
 
-void *kmalloc(usize size) {
+static void *kmalloc_unlocked(usize size) {
     if (size == 0 || g_pml4_phys == 0) return NULL;
 
     usize req = align_up_usize(size, (usize)HEAP_ALIGN);
@@ -202,7 +203,7 @@ void *kcalloc(usize count, usize size) {
     return (void *)p;
 }
 
-void *krealloc(void *ptr, usize new_size) {
+static void *krealloc_unlocked(void *ptr, usize new_size) {
     if (ptr == NULL) return kmalloc(new_size);
     if (new_size == 0) {
         kfree(ptr);
@@ -225,7 +226,7 @@ void *krealloc(void *ptr, usize new_size) {
     return (void *)dst;
 }
 
-void kfree(void *ptr) {
+static void kfree_unlocked(void *ptr) {
     if (ptr == NULL) return;
 
     heap_block_t *blk = (heap_block_t *)((u8 *)ptr - hdr_size());
@@ -245,3 +246,26 @@ u64 heap_used_bytes(void) {
 u64 heap_free_bytes(void) {
     return g_free_bytes;
 }
+
+// ================ PREEMPTION SAFE WRAPPERS ================
+/* The heap lists are not reentrant, so a timer switch must not land in the middle of an operation */
+void *kmalloc(usize size) {
+    sched_preempt_disable();
+    void *p = kmalloc_unlocked(size);
+    sched_preempt_enable();
+    return p;
+}
+
+void *krealloc(void *ptr, usize new_size) {
+    sched_preempt_disable();
+    void *p = krealloc_unlocked(ptr, new_size);
+    sched_preempt_enable();
+    return p;
+}
+
+void kfree(void *ptr) {
+    sched_preempt_disable();
+    kfree_unlocked(ptr);
+    sched_preempt_enable();
+}
+// ==========================================================

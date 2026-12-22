@@ -8,6 +8,7 @@
 #include "mm/vmm.h"
 #include "stdio.h"
 #include "task/sched.h"
+#include "task/sync.h"
 #include "task/task.h"
 #include "util/types.h"
 
@@ -74,16 +75,13 @@ void kmain(void) {
     log_info("Heap initialized (free=%u)\n", (u32)heap_free_bytes());
 
     task_init();
-    log_info("Task scheduler initialized\n");
+    log_info("Task scheduler initialized (idle thread ready)\n");
 
     pit_init(100U);
-    log_info("PIT timer initialized (100 Hz)\n");
+    log_info("PIT timer initialized (100 Hz, preemptive)\n");
     __asm__ volatile("sti");
 
     for (;;) {
-        if (pit_consume_resched()) {
-            sched_tick();
-        }
-        __asm__ volatile("hlt");
+        task_sleep_ms(1000U);
     }
 }

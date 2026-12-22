@@ -1,4 +1,5 @@
 #include "stdio.h"
+#include "task/sched.h"
 
 static volatile u32 *g_fb = 0;
 static u32 g_width = 0;
@@ -184,7 +185,7 @@ void stdio_clear(u32 color) {
     g_cursor_y = 0;
 }
 
-void putc(char c) {
+static void putc_unlocked(char c) {
     if (!g_fb) return;
 
     if (c == '\n') {
@@ -219,7 +220,7 @@ void putc(char c) {
     g_cursor_x += FONT_W;
 }
 
-void puts(const char *s) {
+static void puts_unlocked(const char *s) {
     if (!s) return;
     while (*s) {
         putc(*s++);
@@ -257,7 +258,7 @@ static void print_int(i64 val) {
     }
 }
 
-void vprintf(const char *fmt, va_list args) {
+static void vprintf_unlocked(const char *fmt, va_list args) {
     if (!fmt) return;
 
     while (*fmt) {
@@ -321,6 +322,27 @@ void vprintf(const char *fmt, va_list args) {
     }
 }
 
+// ================ PREEMPTION SAFE OUTPUT ================
+/* The cursor and framebuffer are shared, so a message is never interleaved with another thread's */
+void putc(char c) {
+    sched_preempt_disable();
+    putc_unlocked(c);
+    sched_preempt_enable();
+}
+
+void puts(const char *s) {
+    sched_preempt_disable();
+    puts_unlocked(s);
+    sched_preempt_enable();
+}
+
+void vprintf(const char *fmt, va_list args) {
+    sched_preempt_disable();
+    vprintf_unlocked(fmt, args);
+    sched_preempt_enable();
+}
+// ========================================================
+
 void printf(const char *fmt, ...) {
     va_list args;
     va_start(args, fmt);
@@ -329,6 +351,7 @@ void printf(const char *fmt, ...) {
 }
 
 void log_msg(log_level_t level, const char *fmt, ...) {
+    sched_preempt_disable();
     u32 prev_fg = g_fg;
 
     switch (level) {
@@ -352,4 +375,6 @@ void log_msg(log_level_t level, const char *fmt, ...) {
     va_start(args, fmt);
     vprintf(fmt, args);
     va_end(args);
+
+    sched_preempt_enable();
 }
